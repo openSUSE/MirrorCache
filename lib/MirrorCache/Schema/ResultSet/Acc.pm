@@ -25,14 +25,7 @@ sub create_user {
 
     return unless $id;
     $attrs{username} = $id;
-    $attrs{provider} //= '';
-
-    my $existing_user = $self->find({username => $id});
-    if ($existing_user && ($existing_user->provider // '') ne $attrs{provider}) {
-        die "Auth provider mismatch: Account '$id' is registered via '"
-          . ($existing_user->provider || 'default')
-          . "', but login attempted via '$attrs{provider}'. Admin migration required.\n";
-    }
+    delete $attrs{provider} unless exists $attrs{provider} && defined $attrs{provider};
 
     my $user = $self->update_or_new(\%attrs);
 
