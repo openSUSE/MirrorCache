@@ -138,7 +138,7 @@ subtest OAuth2 => sub {
     };
 };
 
-subtest 'ResultSet::Acc provider support and collision prevention' => sub {
+subtest 'ResultSet::Acc provider support and flipping' => sub {
     my $rs_mock = Test::MockModule->new('MirrorCache::Schema::ResultSet::Acc');
     my %storage;
 
@@ -150,6 +150,12 @@ subtest 'ResultSet::Acc provider support and collision prevention' => sub {
         });
     $rs_mock->redefine(
         update_or_new => sub ($self, $attrs) {
+            if (my $existing = $storage{$attrs->{username}}) {
+                for my $k (keys %$attrs) {
+                    $existing->{$k} = $attrs->{$k};
+                }
+                return $existing;
+            }
             return bless {in_storage => 0, %$attrs}, 'MockResultAcc';
         });
     no warnings 'once';
@@ -173,9 +179,13 @@ subtest 'ResultSet::Acc provider support and collision prevention' => sub {
     my $same_user = $rs->create_user(100, provider => 'oauth2@github');
     is $same_user->username, 100, 'retrieved existing user with same provider';
 
-    throws_ok { $rs->create_user(100, provider => 'openid') }
-    qr/Auth provider mismatch: Account '100' is registered via 'oauth2\@github', but login attempted via 'openid'/,
-      'prevent login when auth provider does not match existing account';
+    my $flipped_user = $rs->create_user(100, provider => 'openid');
+    is $flipped_user->username, 100, 'retrieved existing user when flipping provider';
+    is $flipped_user->provider, 'openid', 'provider updated on flip without error';
+
+    my $omitted_provider_user = $rs->create_user(100, nickname => 'updated_nick');
+    is $omitted_provider_user->username, 100, 'retrieved existing user when provider is omitted';
+    is $omitted_provider_user->provider, 'openid', 'existing provider not wiped out when omitted';
 };
 
 subtest 'OAuth2 Config initialization via INI and ENV' => sub {
@@ -240,7 +250,7 @@ EOF
     my $mock_rs = bless {}, 'MockRS';
     my $t = Test::Mojo->new('MirrorCache::WebAPI');
     $t->app->helper(schema => sub { bless {}, 'MockSchema' });
-    no warnings 'once';
+    no warnings qw(once redefine);
     *MockSchema::resultset = sub { $mock_rs };
     *MockRS::create_user = sub ($self, $id, %attrs) {
         my $u = bless {username => $id, %attrs}, 'MockUser';
@@ -321,7 +331,7 @@ EOF
     my $mock_rs = bless {}, 'MockRS';
     my $t = Test::Mojo->new('MirrorCache::WebAPI');
     $t->app->helper(schema => sub { bless {}, 'MockSchema' });
-    no warnings 'once';
+    no warnings qw(once redefine);
     *MockSchema::resultset = sub { $mock_rs };
     *MockRS::create_user = sub ($self, $id, %attrs) {
         my $u = bless {username => $id, %attrs}, 'MockUser';
