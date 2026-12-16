@@ -18,13 +18,32 @@ systemctl is-active --quiet $DB || systemctl is-active $DB
 
 make setup_system_db
 
+wait_for_url() {
+    local url="$1"
+    local pattern="$2"
+    local service="$3"
+    local attempts="${4:-15}"
+
+    for ((i=1; i<=attempts; i++)); do
+        local out
+        if out=$(curl -s "$url" 2>/dev/null) && echo "$out" | grep -q "$pattern"; then
+            echo "$out" | grep "$pattern"
+            return 0
+        fi
+        sleep 1
+    done
+
+    echo "ERROR: Timed out waiting for $url matching '$pattern' after ${attempts}s" >&2
+    echo "Last curl response: $(curl -sS "$url" 2>&1 || :)" >&2
+    systemctl status "$service" --no-pager || :
+    journalctl -u "$service" --no-pager -n 50 || :
+    return 1
+}
+
 systemctl start mirrorcache-hypnotoad
 systemctl is-active --quiet mirrorcache-hypnotoad || systemctl is-active mirrorcache-hypnotoad
 
-sleep 1
-curl -s 127.0.0.1:8080/download | grep test1 || systemctl status mirrorcache-hypnotoad
-sleep 1
-curl -s 127.0.0.1:8080/download | grep test1
+wait_for_url "127.0.0.1:8080/download" "test1" "mirrorcache-hypnotoad"
 
 systemctl is-active --quiet mirrorcache-hypnotoad || systemctl is-active mirrorcache-hypnotoad
 
@@ -33,7 +52,4 @@ echo 'MOJO_LISTEN=http://*:8000' >> /etc/mirrorcache/conf.env
 systemctl start mirrorcache-hypnotoad
 systemctl is-active --quiet mirrorcache-hypnotoad || systemctl is-active mirrorcache-hypnotoad
 
-sleep 1
-curl -s 127.0.0.1:8000/download | grep test1 || systemctl status mirrorcache-hypnotoad
-sleep 1
-curl -s 127.0.0.1:8000/download | grep test1
+wait_for_url "127.0.0.1:8000/download" "test1" "mirrorcache-hypnotoad"
